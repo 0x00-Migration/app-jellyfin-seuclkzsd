@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<movie>
+  <title>Big Buck Bunny</title>
+  <originaltitle>Big Buck Bunny</originaltitle>
+  <year>2008</year>
+  <premiered>2008-05-30</premiered>
+  <plot>A large and lovable rabbit deals with three tiny bullies, led by a flying squirrel, who are determined to squelch his happiness. (A 90-second excerpt of the Blender Foundation's open movie, bundled as a sample.)</plot>
+  <tagline>The Peach open movie project</tagline>
+  <runtime>2</runtime>
+  <mpaa>G</mpaa>
+  <genre>Animation</genre>
+  <genre>Comedy</genre>
+  <genre>Short</genre>
+  <studio>Blender Foundation</studio>
+  <director>Sacha Goedegebure</director>
+  <lockdata>true</lockdata>
+</movie>

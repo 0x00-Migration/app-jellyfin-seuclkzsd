@@ -1,27 +1,393 @@
 {
   "$schema": "./acde.config.schema.json",
-  // A window app: a plain web page (index.html), with an optional backend in server.ts. System features come from
-  // acde:* modules (import { fs } from 'acde:fs'), granted by capabilities. For editor types write
-  // /// <reference types="@acde/api/app" /> (the app modules; shell modules are only for desktops and their own apps).
   "type": "app",
-  "id": "my-app",
-  "label": "My App",
-  // icon: a freedesktop icon name (application-x-executable, accessories-calculator …) or an .svg / .png in the project (like "icon.svg"),
-  // copied into the package at build time.
-  "icon": "application-x-executable",
-  "entry": "index.html",
-  // capabilities: the system features the app uses. "fs": true gives the app's private folder and the folders the user
-  // picks for it; name public places in fs.roots, and declaring one is what gives the app access to it:
-  // "fs": { "roots": ["documents"] }
-  // (desktop, documents, downloads, music, pictures, videos).
-  "capabilities": {},
-  // optional: capabilities the app can run without; they are not imported statically but taken with
-  // await import('acde:<name>'), which rejects where the platform lacks them.
+  "id": "jellyfin",
+  "label": "Jellyfin",
+  "icon": "icon.svg",
+  // The pages come from the backend: Jellyfin's own web client, served by the bundled Jellyfin server.
+  "entry": "/",
+  "size": [1120, 720],
+  // fs roots: the user's media folders, so a library can point at them (the bundled Jellyfin server reads
+  // them) and the added features can save a frame or a list where the user finds it.
+  "capabilities": { "fs": { "roots": ["videos", "music", "pictures", "downloads"] } },
+  // actions: what the system agent can ask of the app. Each is answered in public/acde-page/actions.js.
+  "actions": [
+    {
+      "name": "get_status",
+      "description": "Report the state of this Jellyfin: whether the first-run setup is done, who is signed in, the libraries, and what is playing. Call it first; its 'next' field says which action to call when setup or sign-in is still needed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnly": true,
+        "toolRisk": "readOnly"
+      }
+    },
+    {
+      "name": "setup_server",
+      "description": "First-run setup of a new server, the same as the setup wizard: create the administrator account, add the bundled sample film (Big Buck Bunny) as a Movies library unless addSampleLibrary is false, finish the wizard and sign in. Fails with already_set_up on a server that is set up. Returns the administrator's name and the library.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Name of the administrator account to create"
+          },
+          "password": {
+            "type": "string",
+            "description": "Its password"
+          },
+          "serverName": {
+            "type": "string",
+            "description": "Display name of the server (default: the host name)"
+          },
+          "addSampleLibrary": {
+            "type": "boolean",
+            "description": "Add the sample library (default true)"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "toolRisk": "risky"
+      }
+    },
+    {
+      "name": "sign_in",
+      "description": "Sign in to Jellyfin in the app window with a user name and password; the window then shows that user's home page. Returns the user name and whether it is an administrator.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "username"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "toolRisk": "risky"
+      }
+    },
+    {
+      "name": "list_libraries",
+      "description": "List the media libraries (name, kind, folders) and the folders of this machine a new library can use (place ids such as sample-movies, videos, music, with their paths). Needs an administrator signed in.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnly": true,
+        "toolRisk": "readOnly"
+      }
+    },
+    {
+      "name": "add_library",
+      "description": "Create a media library from a folder and start scanning it. Give 'place' (an id from list_libraries: sample-movies, videos, music, pictures, downloads) or an absolute 'path'; default is the bundled sample film. Needs an administrator signed in.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Display name of the library"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "movies",
+              "tvshows",
+              "music",
+              "musicvideos",
+              "homevideos",
+              "books",
+              "mixed"
+            ],
+            "description": "Content type (default movies)"
+          },
+          "place": {
+            "type": "string",
+            "description": "A place id from list_libraries"
+          },
+          "path": {
+            "type": "string",
+            "description": "An absolute folder path, instead of place"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "toolRisk": "risky"
+      }
+    },
+    {
+      "name": "scan_libraries",
+      "description": "Scan all libraries for new or changed files and wait until the scan is finished. Returns how many videos the library has and their titles.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "longRunning": true,
+      "annotations": {
+        "toolRisk": "risky"
+      }
+    },
+    {
+      "name": "list_movies",
+      "description": "List the videos in the library, optionally only those matching 'query': id, title, year, duration in seconds, overview, genres, whether played, and where playback would resume.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Search text"
+          },
+          "limit": {
+            "type": "number",
+            "description": "At most this many (default 50)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnly": true,
+        "toolRisk": "readOnly"
+      }
+    },
+    {
+      "name": "get_movie",
+      "description": "Details of one video, by id or title: overview, year, genres, people, studios, duration, the media file with its container and size, and its video and audio streams.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The item id, as list_movies returns it"
+          },
+          "title": {
+            "type": "string",
+            "description": "The title (used when id is not given; the best match is taken)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnly": true,
+        "toolRisk": "readOnly"
+      }
+    },
+    {
+      "name": "play_movie",
+      "description": "Play a video in the app window, by id or title: opens its page and starts direct playback. With positionSeconds it then jumps to that position (0 starts from the beginning; without it playback resumes where the user stopped). Returns the position, the duration and the picture size once the video is really playing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The item id, as list_movies returns it"
+          },
+          "title": {
+            "type": "string",
+            "description": "The title (used when id is not given; the best match is taken)"
+          },
+          "positionSeconds": {
+            "type": "number",
+            "description": "Jump to this position after playback starts"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "toolRisk": "risky"
+      }
+    },
+    {
+      "name": "control_playback",
+      "description": "Control the video that is playing: 'status' reports position and duration, 'pause', 'resume', 'seek' jumps to positionSeconds, 'stop' ends playback and leaves the player.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "enum": [
+              "status",
+              "pause",
+              "resume",
+              "seek",
+              "stop"
+            ]
+          },
+          "positionSeconds": {
+            "type": "number",
+            "description": "For seek: the position to jump to"
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "toolRisk": "risky"
+      }
+    },
+    {
+      "name": "list_users",
+      "description": "List the users: name, whether administrator, whether a password is set, and the libraries each may see ('all' or a list of names). Needs an administrator signed in.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnly": true,
+        "toolRisk": "readOnly"
+      }
+    },
+    {
+      "name": "create_user",
+      "description": "Create a user. With 'libraries' (a list of library names) the user may see only those libraries; without it, all. Needs an administrator signed in. Returns the user's id and the libraries it may see.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "User name"
+          },
+          "password": {
+            "type": "string",
+            "description": "Password (may be empty)"
+          },
+          "libraries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of the libraries this user may see; omit for all"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "toolRisk": "risky"
+      }
+    },
+    {
+      "name": "save_snapshot",
+      "description": "Added in the Dopame edition. Save one frame of a video as a PNG in the user's Pictures/Jellyfin folder: of the video named by id or title at positionSeconds, or, with no arguments, of the video that is playing at its current position. Returns the file path.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The item id, as list_movies returns it"
+          },
+          "title": {
+            "type": "string",
+            "description": "The title (used when id is not given; the best match is taken)"
+          },
+          "positionSeconds": {
+            "type": "number",
+            "description": "Position of the frame (default: the playing position, else 0)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "toolRisk": "risky"
+      }
+    },
+    {
+      "name": "export_clip",
+      "description": "Added in the Dopame edition. Save the part of a video from startSeconds to endSeconds (at most one hour, no re-encoding) as a file in the user's Videos/Jellyfin Clips folder. Returns the file path.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The item id, as list_movies returns it"
+          },
+          "title": {
+            "type": "string",
+            "description": "The title (used when id is not given; the best match is taken)"
+          },
+          "startSeconds": {
+            "type": "number"
+          },
+          "endSeconds": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "startSeconds",
+          "endSeconds"
+        ],
+        "additionalProperties": false
+      },
+      "longRunning": true,
+      "annotations": {
+        "toolRisk": "risky"
+      }
+    },
+    {
+      "name": "export_library_list",
+      "description": "Added in the Dopame edition. Save the list of all library items (title, type, year, minutes, genres, played, resolution, codecs, size, file) as CSV or Markdown in the user's Downloads folder. Returns the file path and the number of items.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "csv",
+              "md"
+            ],
+            "description": "csv (default) or md"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "toolRisk": "risky"
+      }
+    }
+  ],
   "optional": [],
-  // services: desktop services the app uses (import 'acde:<name>'); not the name of a system module.
   "services": [],
-  // requests: the private requests the app accepts (another app calls open('my-app', { kind: '<name>' }));
-  // schemes: the URL schemes whose links it opens (lower case, without the colon).
   "requests": [],
-  "schemes": []
+  "schemes": [],
+  "backend": {
+    "entry": "src/server.ts",
+    "port": 3000,
+    // vendor/: the Jellyfin server, ffmpeg and a few shared libraries Dopame OS lacks, put there by
+    // scripts/fetch.ts at pinned versions.
+    // sample-media/: one short CC-BY film, copied to the data directory on first start.
+    "files": ["vendor/jellyfin", "vendor/ffmpeg", "vendor/lib", "sample-media"]
+  }
 }

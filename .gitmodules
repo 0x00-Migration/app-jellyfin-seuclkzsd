@@ -1,0 +1,6 @@
+[submodule "upstream/jellyfin"]
+	path = upstream/jellyfin
+	url = https://github.com/jellyfin/jellyfin
+[submodule "upstream/jellyfin-web"]
+	path = upstream/jellyfin-web
+	url = https://github.com/jellyfin/jellyfin-web

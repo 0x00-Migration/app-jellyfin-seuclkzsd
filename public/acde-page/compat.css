@@ -1,0 +1,10 @@
+/* Style fixes for Dopame's renderer, loaded after jellyfin-web's own stylesheets. One rule per difference. */
+
+/* The themed background is a fixed, full-window element that comes before the page in the document. A
+   browser paints the page above it; Dopame's renderer paints it above pages whose container is not a
+   stacking context (the sign-in page: only its checkbox showed, and clicks landed on the background).
+   Put it explicitly below the content, next to the backdrop image layer (also z-index -1, earlier in
+   the document, so still underneath it). */
+.backgroundContainer {
+  z-index: -1;
+}

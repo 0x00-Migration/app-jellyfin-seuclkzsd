@@ -1,8 +1,11 @@
 {
-  "name": "my-app",
+  "name": "jellyfin",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
+    "postinstall": "bun scripts/fetch.ts",
+    "fetch": "bun scripts/fetch.ts",
     "dev": "acdev dev",
     "build": "acdev build",
     "check": "acdev check"

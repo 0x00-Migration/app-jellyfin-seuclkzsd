@@ -73,8 +73,9 @@ async function get(a: Archive): Promise<string> {
   let last = ''
   for (const url of a.urls) {
     console.log(`fetch: downloading ${a.file}`)
-    // give up on a source that crawls (under 50 kB/s for 30 s) and try the next one
-    const r = spawnSync('curl', ['-fL', '--retry', '2', '--connect-timeout', '30', '--speed-limit', '50000', '--speed-time', '30', '-sS', '-o', to + '.part', url], { stdio: 'inherit' })
+    // -C -: go on from what an interrupted run left; give up on a source only when it has stalled
+    // (under 2 kB/s for a minute), not when it is merely slow
+    const r = spawnSync('curl', ['-fL', '-C', '-', '--retry', '3', '--retry-delay', '2', '--connect-timeout', '30', '--speed-limit', '2000', '--speed-time', '60', '-sS', '-o', to + '.part', url], { stdio: 'inherit' })
     if (r.status !== 0) {
       last = `download failed: ${url}`
       continue
@@ -145,8 +146,8 @@ mkdirSync(CACHE, { recursive: true })
 
 if (stamped('jellyfin', `${JELLYFIN.sha256} ${INTERP_REV}`, join(VENDOR, 'jellyfin', 'jellyfin'))) console.log('fetch: jellyfin is in vendor/')
 else {
-  const archive = await get(JELLYFIN)
   rmSync(join(VENDOR, 'jellyfin'), { recursive: true, force: true })
+  const archive = await get(JELLYFIN)
   run('tar', ['-xJf', archive, '-C', VENDOR]) // the archive holds one directory, jellyfin/
   patchLoader(join(VENDOR, 'jellyfin', 'jellyfin'))
   stamp('jellyfin', `${JELLYFIN.sha256} ${INTERP_REV}`)
@@ -155,8 +156,8 @@ else {
 
 if (stamped('ffmpeg', `${FFMPEG.sha256} ${INTERP_REV}`, join(VENDOR, 'ffmpeg', 'ffmpeg'))) console.log('fetch: ffmpeg is in vendor/')
 else {
-  const archive = await get(FFMPEG)
   rmSync(join(VENDOR, 'ffmpeg'), { recursive: true, force: true })
+  const archive = await get(FFMPEG)
   mkdirSync(join(VENDOR, 'ffmpeg'), { recursive: true })
   run('tar', ['-xJf', archive, '-C', join(VENDOR, 'ffmpeg')]) // ffmpeg and ffprobe at its top
   patchLoader(join(VENDOR, 'ffmpeg', 'ffmpeg'))
@@ -168,8 +169,12 @@ else {
 const libsWant = DEBS.map((d) => d.sha256).join(' ')
 if (stamped('lib', libsWant, join(VENDOR, 'lib', LIBS[0]))) console.log('fetch: libraries are in vendor/')
 else {
-  const lib = join(VENDOR, 'lib')
+  // filled in a staging folder and renamed at the end: after a failed download there is no vendor/lib,
+  // and acdev check / build stop instead of packing an app without its libraries
+  const final = join(VENDOR, 'lib')
+  const lib = join(VENDOR, '.lib-staging')
   const tmp = join(CACHE, 'deb-unpack')
+  rmSync(final, { recursive: true, force: true })
   rmSync(lib, { recursive: true, force: true })
   rmSync(tmp, { recursive: true, force: true })
   mkdirSync(lib, { recursive: true })
@@ -197,6 +202,7 @@ else {
     if (existsSync(c) && statSync(c).isFile()) copyFileSync(c, join(lib, 'licenses', `${pkg}.copyright`))
   }
   rmSync(tmp, { recursive: true, force: true })
+  renameSync(lib, final)
   stamp('lib', libsWant)
   console.log('fetch: unpacked libraries')
 }

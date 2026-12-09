@@ -166,4 +166,4 @@ sample-media/       示例影片（CC BY 3.0，见其中的 README.md）
 
 ## AI 工具
 
-- 待填写（提交截止前补上）。
+- 使用了 AI 编程助手，辅助阅读 Dopame / acdev 文档和 Jellyfin 源码、编写适配层代码与本文档，以及在开发容器和 Dopame OS 虚拟机里调试、验证。

@@ -46,10 +46,12 @@ acdev install    # 构建并安装到 ~/.local/share/acde/packages/jellyfin
 | 网页客户端由后端在应用根路径 `/` 直接提供（静态文件），其余请求转发给 Jellyfin | 窗口入口是 `/`；Jellyfin 自己会把 `/` 重定向到 `/web/`，而运行时跟随重定向后页面地址不变，相对路径的资源全部 404 | `src/server.ts`（`serveStatic`） |
 | 页面连接先进一个字节中继，再到 HTTP 服务；空闲连接不超时；不回 304 | 运行时每个请求一条连接、读得慢时，Bun 的 HTTP 服务关连接偶尔早于数据送完，页面丢样式或脚本；304 会被运行时当成坏响应 | `src/server.ts` |
 | 服务端没起来之前不启动网页客户端：`index.html` 末尾加一个由后端按住的脚本，期间显示“正在启动…”；启动失败时显示原因和“重试” | Jellyfin 启动要约 10 秒，网页客户端等不了那么久，会停在“服务器不可用” | `public/acde-page/notice.js`、`src/extra.ts` |
-| 把网页客户端的三处整页刷新（向导结束、重置密码后、重存服务器编号后）换成页内跳转 | 在 Dopame 里整页刷新会重启应用后端，刷新出来的页面拿不到脚本，停在空白 | `public/acde-page/guard.js` |
+| 把网页客户端的整页刷新（向导结束、重置密码后）换成页内跳转；第三处刷新在“服务器不匹配”页上，页内跳转救不了它，改为不让那一页出现（见下面“已不存在的服务器”一行） | 在 Dopame 里整页刷新会重启应用后端，刷新出来的页面拿不到脚本，停在空白 | `public/acde-page/guard.js` |
 | 中日韩字体按界面语言加载：主样式表去掉约 1100 个 Noto Sans CJK 子集的声明，每个语种一份单独的样式表 | 浏览器按需下载字体子集，Dopame 的渲染器会一次全下（1100 个请求、26 MB），启动慢且有请求失败 | `src/fonts.ts`、`public/acde-page/fonts.js` |
 | 一条样式：主题背景层 `z-index: -1` | Dopame 的渲染器把这层画在登录页内容之上，登录页只剩一个复选框，点击也落在背景上 | `public/acde-page/compat.css` |
 | 给没有名字的图标按钮、滑块补 `aria-label`，给自绘的复选框和单选框补角色与勾选状态 | 见下面“总管能操作” | `public/acde-page/names.js` |
+| 启动时丢掉“已不存在的服务器”的登录记录：页面的第一个脚本拿 Jellyfin 数据目录里的服务器编号去对网页客户端存的记录，对不上的删掉 | 应用数据被清空（或重装）而页面存储还在时，网页客户端会停在“服务器不匹配”页，它的出路“仍要连接”靠整页刷新，在这里不起作用；这个应用只连自带的服务端，编号对不上的记录一定已失效 | `src/extra.ts`、`src/server.ts` |
+| 播放器：暂停时控制条一直显示；画面本身是一个有名字的按钮（“画面（播放中）：点击暂停并显示播放控件”/“画面（已暂停）：点击继续播放”），按下去的效果就是网页客户端原有的“点击画面” | 控制条在鼠标不动 3 秒后隐藏，不会移动鼠标的使用者（读屏、总管）这时找不到任何可按的东西 | `public/acde-page/player.js` |
 | 声明 `fs` 能力，列出 视频、音乐、图片、下载 四个共享文件夹 | 让随包的 Jellyfin 读得到用户的媒体，让新功能能把文件存到用户找得到的地方 | `acde.config.jsonc` |
 | 新功能和总管可调用的功能 | 见下面两节 | `src/features.ts`、`public/acde-page/features.js`、`public/acde-page/actions.js` |
 
@@ -114,10 +116,11 @@ acdev install    # 构建并安装到 ~/.local/share/acde/packages/jellyfin
 
 - 只有图标的按钮：有 `title` 的把它同时写成 `aria-label`；没有的按用途或图标取名，例如媒体库文件夹行上的“移除文件夹”、卡片和列表项上的“更多选项”、对话框的“关闭”、播放条上的“播放或暂停”“快退”“快进”“静音”“字幕”“音轨”“播放设置”。
 - 播放器的两个滑块：“播放进度”“音量”。
+- 播放器画面：播放时控制条会自动隐藏，所以画面中部放了一个透明的、有名字的按钮（见上表 `player.js`），按它暂停后控制条保持显示，“播放”“返回”“播放进度”等都能按。
 - 自绘的复选框和单选框：真正的 `<input>` 被隐藏，屏幕上是一个 `<label>`，补上 `role="checkbox"` / `role="radio"` 和 `aria-checked`，状态随点击更新（例如“允许访问所有媒体库”和每个媒体库的勾选项）。
 - 新加的界面都用原生元素：`<button>` 带文字或 `aria-label`，对话框是 `role="dialog"` 并带标题，输入框有 `<label>`，出错信息是 `role="alert"`，操作结果的提示是 `role="status"`；启动提示也是 `role="status"`，“加载中 / 失败 / 完成”都写成了文字。
 
-**总管能调用** —— 在 `acde.config.jsonc` 的 `actions` 里声明了 15 个功能，由 `public/acde-page/actions.js` 用 `acde:actions` 登记处理函数；应用刚打开、服务端还在启动时调用会等它就绪。参数都做了检查，失败返回 `{ error: { code, message } }`。本地用 `acdev action jellyfin <功能名> '<JSON 参数>'` 调试。
+**总管能调用** —— 在 `acde.config.jsonc` 的 `actions` 里声明了 15 个功能，由 `public/acde-page/actions.js` 用 `acde:actions` 登记处理函数；应用没开着时调用，系统会先把它打开；服务端还在启动、网页客户端还在恢复上次登录时，调用会等它们就绪再执行。参数都做了检查，失败返回 `{ error: { code, message } }`。本地用 `acdev action jellyfin <功能名> '<JSON 参数>'` 调试。
 
 | 功能 | 做什么 | 对应 |
 | --- | --- | --- |
@@ -136,6 +139,12 @@ acdev install    # 构建并安装到 ~/.local/share/acde/packages/jellyfin
 | `save_snapshot` | 截图存到 图片/Jellyfin | 新功能 2 |
 | `export_clip` | 导出片段到 视频/Jellyfin Clips | 新功能 3 |
 | `export_library_list` | 导出片库清单到 下载 | 新功能 4 |
+
+**验证情况** —— 在 Dopame OS 虚拟机（dopameos-20261205）上：
+- 15 个功能都用 `acdev action jellyfin <功能名> … --session vm` 各调过至少一次（`setup_server` 是在清空应用数据后调的），包括参数错误、片名不存在、未在播放等出错情况。
+- 给系统自带的“Dopa 总管”配了一个 OpenAI 兼容的模型服务（deepseek-v4-flash），用自然语言让它做了三件事，它自己选功能并调通：首次设置并报告扫描结果（`get_status` → `setup_server` → `scan_libraries` → `list_movies`）、从第 30 秒播放并暂停（`play_movie` → `control_playback`）、新建不能看任何媒体库的用户（`create_user` → `list_users`）。
+- 要求总管不用功能、只看界面点击时，它用“画面”按钮继续播放、再暂停，再按“返回”回到了详情页。这次应用窗口开在用户自己的桌面上；窗口被系统开在“Agent 桌面”上时，用 `acdev act` 发的点击没有到达页面，总管自己的点击在那种情况下是否有效没有验证出结论。
+- 总管偶尔会先猜错参数名（例如把 `username` 写成 `userName`），被系统按参数模式拒绝后，它查看功能说明再调成功。
 
 ## 已知问题和限制
 
@@ -160,7 +169,7 @@ patches/            说明：没有源码补丁，改动在哪
 acde.config.jsonc   应用配置：入口、后端、backend.files、fs 能力、actions
 scripts/fetch.ts    按固定版本和校验值下载随包的程序和库，改写加载器路径
 src/                后端适配层：server.ts（拉起 Jellyfin、提供页面、转发）、fonts.ts、features.ts、extra.ts
-public/acde-page/   注入页面的脚本和样式：启动提示、刷新拦截、字体、控件名称、新功能、总管功能
+public/acde-page/   注入页面的脚本和样式：启动提示、刷新拦截、字体、控件名称、播放器、新功能、总管功能
 sample-media/       示例影片（CC BY 3.0，见其中的 README.md）
 ```
 

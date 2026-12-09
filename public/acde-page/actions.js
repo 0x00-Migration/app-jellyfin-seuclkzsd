@@ -11,9 +11,26 @@ import { addSampleLibrary, saveSnapshot, exportClip, exportLibraryList } from '.
 const ok = (output) => ({ ok: true, output })
 const fail = (code, message) => ({ error: { code, message } })
 
+// An action may arrive the moment the app opens (the system starts the app to deliver it), while the web
+// client is still restoring the last session: answering then would say "nobody is signed in" to someone
+// who is. Wait until the client has either a session or a first page on the screen (the wizard, the
+// sign-in page): by then it has decided.
+let isSettled = false
+async function settled() {
+  if (isSettled) return
+  await client()
+  const t0 = Date.now()
+  while (Date.now() - t0 < 30000) {
+    if (signedIn() || document.querySelector('.mainAnimatedPage:not(.hide), .page:not(.hide)')) break
+    await sleep(200)
+  }
+  isSettled = true
+}
+
 function handle(name, fn) {
   actions.handle(name, async (args, call) => {
     try {
+      await settled()
       return ok(await fn(args || {}, call))
     } catch (e) {
       if (e instanceof AppError) return fail(e.code, e.message)
@@ -316,7 +333,7 @@ handle('list_users', async () => {
 
 handle('create_user', async (a) => {
   needSignIn()
-  const name = str(a.name, 'name', { max: 60 })
+  const name = str(a.username ?? a.name, 'username', { max: 60 })
   const password = str(a.password ?? '', 'password', { required: false, max: 200 })
   const libs = await libraries()
   let allowed

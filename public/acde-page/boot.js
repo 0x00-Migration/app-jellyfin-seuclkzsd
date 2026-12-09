@@ -6,3 +6,4 @@ startFonts()
 for (const part of ['./names.js', './features.js']) {
   import(part).catch((e) => console.warn('[jellyfin-app] ' + part + ' not loaded:', e && e.message))
 }
+import('./player.js').then((m) => m.startPlayer()).catch((e) => console.warn('[jellyfin-app] ./player.js not loaded:', e && e.message))

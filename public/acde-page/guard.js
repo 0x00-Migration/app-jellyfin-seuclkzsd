@@ -4,7 +4,9 @@
 // the reloaded page asks for its scripts while no backend is listening: it stays blank. jellyfin-web is a
 // single-page app that reloads in three places only (the end of the first-run wizard, after a password
 // reset, after re-saving the server id); each time the reload only exists to start again from the login
-// check. This script turns those reloads into an in-page route change, which does the same check.
+// check. This script turns those reloads into an in-page route change, which does the same check. (That is
+// enough for the first two. The third is on the "server mismatch" page, which a route change does not leave:
+// the backend keeps that page from coming up at all, see forget() in src/extra.ts.)
 ;(function () {
   'use strict'
   var proto = window.Location && window.Location.prototype

@@ -272,9 +272,13 @@
       "inputSchema": {
         "type": "object",
         "properties": {
+          "username": {
+            "type": "string",
+            "description": "User name (required)"
+          },
           "name": {
             "type": "string",
-            "description": "User name"
+            "description": "The same as username; either one may be given"
           },
           "password": {
             "type": "string",
@@ -288,9 +292,6 @@
             "description": "Names of the libraries this user may see; omit for all"
           }
         },
-        "required": [
-          "name"
-        ],
         "additionalProperties": false
       },
       "annotations": {

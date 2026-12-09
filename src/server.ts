@@ -14,7 +14,7 @@ import { basename, extname, join, normalize } from 'node:path'
 import { tmpdir } from 'node:os'
 import { handleExtra } from './extra'
 import { baseCss, familyCss } from './fonts'
-import { handleFeature, rewriteBrowse, type FeatureCtx } from './features'
+import { handleFeature, jellyfin, rewriteBrowse, type FeatureCtx } from './features'
 
 const HERE = import.meta.dir
 const ROOT = join(HERE, '..')
@@ -45,6 +45,28 @@ let child: ChildProcess | undefined
 // what the bundled programs need in their environment (set when Jellyfin starts; ffmpeg runs with it too)
 let programEnv: Record<string, string> = { ...(process.env as Record<string, string>) }
 const featureCtx = (): FeatureCtx => ({ socket: paths.socket, ffmpeg: FFMPEG, mediaDir: paths.media, env: programEnv })
+
+// the id Jellyfin keeps in its data folder (it writes the file on its first start)
+function storedServerId(): string | undefined {
+  try {
+    const file = join(paths.data, 'data', 'device.txt')
+    if (!existsSync(file)) return ''
+    const id = readFileSync(file, 'utf8').replace(/[^0-9a-fA-F]/g, '')
+    return id.length === 32 ? id : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// the id of the running Jellyfin (it changes when the app's data is reset)
+async function serverId(): Promise<string> {
+  try {
+    const r = await jellyfin(featureCtx(), 'GET', '/System/Info/Public')
+    return r.status === 200 ? String(JSON.parse(r.text).Id || '') : ''
+  } catch {
+    return ''
+  }
+}
 let restarts = 0
 
 function log(...a: unknown[]) {
@@ -537,7 +559,7 @@ function indexHtml(file: string): string {
     // The adapter's page script (start-up notice, names for unlabeled controls, the added features, the
     // actions the system agent can call) is loaded by one tag added to jellyfin-web's index.html.
     const html = readFileSync(file, 'utf8')
-      .replace('<head>', '<head><script src="/acde-page/guard.js"></script><script type="module" src="/acde-page/boot.js"></script>')
+      .replace('<head>', '<head><script src="/acde-page/guard.js"></script><script src="/acde/known.js"></script><script type="module" src="/acde-page/boot.js"></script>')
       .replace('</head>', '<link rel="stylesheet" href="/acde-page/compat.css"></head>')
       // start-up notice, then a script the backend answers only when Jellyfin is up (see notice.js)
       .replace(/(<body[^>]*>)/, '$1<script src="/acde-page/notice.js"></script>')
@@ -559,7 +581,7 @@ const server = createServer((req, res) => {
   }
   if (url.startsWith('/acde/')) {
     void handleFeature(req, res, featureCtx()).then((done) => done ||
-    handleExtra(req, res, { state: () => state, lastError: () => lastError, paths, fontCss: (key) => familyCss(WEB, key) }))
+    handleExtra(req, res, { state: () => state, lastError: () => lastError, paths, fontCss: (key) => familyCss(WEB, key), serverId, storedServerId }))
     return
   }
   if (req.method === 'GET' || req.method === 'HEAD') {

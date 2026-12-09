@@ -111,7 +111,7 @@ export function toast(text, isError) {
     toastBox.id = 'acde-toasts'
     toastBox.setAttribute('role', 'status')
     toastBox.setAttribute('aria-live', 'polite')
-    toastBox.style.cssText = 'position:fixed;left:0;right:0;bottom:24px;z-index:2147483600;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none'
+    toastBox.style.cssText = 'position:fixed;left:0;right:0;bottom:84px;z-index:2147483600;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none'
     document.body.append(toastBox)
   }
   const item = document.createElement('div')

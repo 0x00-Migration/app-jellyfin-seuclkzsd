@@ -323,7 +323,7 @@ function place() {
         text.textContent = L('The sample library is added. Choose Next to go on.', '示例片库已添加，点“下一个”继续。')
         // jellyfin-web fills its own list on this page when the page is shown: tell it to do so again
         for (const page of document.querySelectorAll('.mediaLibraryPage, #wizardLibraryPage, #mediaLibraryPage')) {
-          if (!page.classList.contains('hide')) page.dispatchEvent(new CustomEvent('viewshow', { bubbles: true, detail: {} }))
+          if (!page.classList.contains('hide')) page.dispatchEvent(new CustomEvent('pageshow', { bubbles: true, detail: {} }))
         }
       })
     })

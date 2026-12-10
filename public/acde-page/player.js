@@ -105,6 +105,49 @@ function tick() {
   if (v && v.paused && !v.ended) wake()
 }
 
+// The page has no Fullscreen API, so the player's fullscreen button did nothing. The window itself can go
+// full screen: the button (and Escape, to leave) ask the window for that.
+async function fullscreen() {
+  let win
+  try {
+    win = (await import('acde:window')).window
+  } catch (e) {
+    return
+  }
+  if (!win || typeof win.requestState !== 'function') return
+  // the window's own state property is not kept up to date in the page, so remember what was asked
+  let full = false
+  const toggle = () => {
+    full = !full
+    win.requestState(full ? 'fullscreen' : 'normal')
+  }
+  document.addEventListener(
+    'click',
+    (e) => {
+      if (!e.target || !e.target.closest || !e.target.closest('.btnFullscreen')) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      toggle()
+    },
+    true,
+  )
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key !== 'Escape' || !full) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      toggle()
+    },
+    true,
+  )
+  // leaving the player leaves full screen
+  setInterval(() => {
+    if (full && !page()) toggle()
+  }, 1000)
+}
+
 export function startPlayer() {
   setInterval(tick, 1000)
+  fullscreen()
 }

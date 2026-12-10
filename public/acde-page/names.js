@@ -83,6 +83,12 @@ function nameFor(el) {
   return ''
 }
 
+// A pattern on a number field means nothing in HTML and browsers skip it; Dopame's renderer checks it, so a
+// field with pattern="[0-9]*" refuses a value such as 1.5 and its form cannot be saved.
+function plainNumbers(root) {
+  for (const el of root.querySelectorAll('input[type="number"][pattern]')) el.removeAttribute('pattern')
+}
+
 function label(root) {
   const list = root.matches && root.matches(SELECTOR) ? [root] : []
   if (root.querySelectorAll) list.push(...root.querySelectorAll(SELECTOR))
@@ -126,6 +132,7 @@ function schedule() {
     pending = false
     label(document.body)
     markToggles(document.body)
+    plainNumbers(document.body)
   }, 150)
 }
 

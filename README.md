@@ -52,6 +52,10 @@ acdev install    # 构建并安装到 ~/.local/share/acde/packages/jellyfin
 | 给没有名字的图标按钮、滑块补 `aria-label`，给自绘的复选框和单选框补角色与勾选状态 | 见下面“总管能操作” | `public/acde-page/names.js` |
 | 启动时丢掉“已不存在的服务器”的登录记录：页面的第一个脚本拿 Jellyfin 数据目录里的服务器编号去对网页客户端存的记录，对不上的删掉 | 应用数据被清空（或重装）而页面存储还在时，网页客户端会停在“服务器不匹配”页，它的出路“仍要连接”靠整页刷新，在这里不起作用；这个应用只连自带的服务端，编号对不上的记录一定已失效 | `src/extra.ts`、`src/server.ts` |
 | 播放器：暂停时控制条一直显示；画面本身是一个有名字的按钮（“画面（播放中）：点击暂停并显示播放控件”/“画面（已暂停）：点击继续播放”），按下去的效果就是网页客户端原有的“点击画面”；暂停时右上角有“跳到时间”输入框和“跳转”按钮 | 控制条在鼠标不动 3 秒后隐藏，不会移动鼠标的使用者（读屏、总管）这时找不到任何可按的东西 | `public/acde-page/player.js` |
+| 启动 Jellyfin 时设 `DOTNET_OPENSSL_VERSION_OVERRIDE=4` | Jellyfin 自带的 .NET 按名字找 OpenSSL 3 及更早的库；只有 OpenSSL 4 的系统上它一个也找不到。设了以后先找 `libssl.so.4`，找不到再按原来的顺序找。在有 OpenSSL 3 的 dopameos-20261205 上验证过设了以后 HTTPS 照常（能取到插件目录）；只有 OpenSSL 4 的系统上没有验证过 | `src/server.ts` |
+| 网页客户端的“下载”：改为由后端把这个条目的文件复制一份到用户的“下载”文件夹，重名时加编号，完成后页面提示文件名；仍按 Jellyfin 的规则，只有“允许下载媒体”的用户能用 | 网页客户端靠按一个 `<a download>` 链接来下载，Dopame 的窗口没有下载管理，按了没有任何反应 | `public/acde-page/features.js`、`src/features.ts` |
+| 播放器的“全屏”按钮：改为让应用窗口进入、退出全屏；Esc 或离开播放器也会退出 | 页面没有 Fullscreen API，这个按钮原本没有效果 | `public/acde-page/player.js` |
+| 去掉数字输入框上的 `pattern` 属性 | HTML 里数字输入框的 `pattern` 没有意义，浏览器不看它；Dopame 的渲染器会按它校验，于是 `pattern="[0-9]*"` 的框填 1.5 这样的值时表单存不了 | `public/acde-page/names.js` |
 | 声明 `fs` 能力，列出 视频、音乐、图片、下载 四个共享文件夹 | 让随包的 Jellyfin 读得到用户的媒体，让新功能能把文件存到用户找得到的地方 | `acde.config.jsonc` |
 | 新功能和总管可调用的功能 | 见下面两节 | `src/features.ts`、`public/acde-page/features.js`、`public/acde-page/actions.js` |
 
@@ -151,7 +155,7 @@ acdev install    # 构建并安装到 ~/.local/share/acde/packages/jellyfin
 
 - **启动要等约 10 秒**（Jellyfin 是个不小的 .NET 程序），第一次更久；期间窗口显示启动提示和已等待的秒数。
 - **只能播放 Dopame OS 能直接解码的文件。** 页面没有 MediaSource，所以 Jellyfin 的 HLS 转码播放用不了；已验证能播的是 MP4（H.264 + AAC）。系统的 GStreamer 插件里还有 Matroska / WebM、VP8 / VP9、AV1、H.265、MP3、Opus、Vorbis、FLAC 的解封装和解码，这些格式应当也能直接播，但没有逐一验证。需要转码才能播的文件会报“播放错误”。
-- **播放器的全屏按钮没有效果。** 页面没有 Fullscreen API；播放时画面已占满整个窗口，要更大可用窗口标题栏的绿色按钮让窗口全屏。
+- **全屏**：页面没有 Fullscreen API，播放器的“全屏”按钮改成了让整个应用窗口全屏（再按一次、按 Esc 或离开播放器退出）。窗口全屏时，用 `acdev act` 按元素发的点击会偏下约一个标题栏的高度而点不中（鼠标点击正常），总管在全屏时点击可能同样不准，没有验证。
 - **媒体库只能指到应用看得到的文件夹**：示例片库，以及用户的 视频、音乐、图片、下载。别处的文件夹在“选择路径”里看不到或是空的。
 - **联网才有的功能需要联网**：从 TMDb 等抓取元数据和海报、插件目录、字幕下载。示例影片的信息来自随包的 `.nfo`，不联网也有。
 - **远程访问、局域网发现、DLNA、投放到设备** 不可用：服务端只听应用自己的套接字和 127.0.0.1。

@@ -6,11 +6,14 @@
 //   snapshot   save the frame at a position of a video as a PNG in Pictures/Jellyfin
 //   clip       save a part of a video (start to end, no re-encoding) in Videos/Jellyfin Clips
 //   export     save the list of a library's items as CSV or Markdown in Downloads
+//   download   what the web client's own "Download" does: a copy of the item's file in Downloads
 //
 // Routes that touch a library item take the web client's own access token and ask Jellyfin for the item
 // with it, so a user only reaches what Jellyfin lets that user see.
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { copyFile } from 'node:fs/promises'
+import { basename, extname } from 'node:path'
 import { request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -192,6 +195,20 @@ async function snapshot(ctx: FeatureCtx, token: string, a: Record<string, unknow
   return { file: out, folder: 'Pictures/Jellyfin', positionSeconds: at, bytes: statSync(out).size, title: it.Name }
 }
 
+// The web client downloads with <a download>, which does nothing in a Dopame window. The file is already on
+// this machine, so the backend copies it; Jellyfin's own rule (the user's "allow media downloads") is kept.
+async function download(ctx: FeatureCtx, token: string, a: Record<string, unknown>) {
+  const it = await item(ctx, token, String(a.itemId || ''))
+  const who = JSON.parse((await jellyfin(ctx, 'GET', '/Users/Me', token)).text) as { Policy?: { EnableContentDownloading?: boolean } }
+  if (!who.Policy?.EnableContentDownloading) throw new Fail(403, 'not_allowed', 'this user is not allowed to download media')
+  const file = it.MediaSources?.[0]?.Path || it.Path
+  if (!file || !existsSync(file) || !statSync(file).isFile()) throw new Fail(409, 'no_file', 'this item has no local file')
+  const ext = extname(file).replace(/^\./, '') || 'bin'
+  const out = freeName(outDir('downloads', '', ctx), basename(file, extname(file)), ext)
+  await copyFile(file, out)
+  return { file: out, folder: 'Downloads', bytes: statSync(out).size, title: it.Name }
+}
+
 async function clip(ctx: FeatureCtx, token: string, a: Record<string, unknown>) {
   const it = await item(ctx, token, String(a.itemId || ''))
   const file = videoPath(it)
@@ -264,7 +281,7 @@ export async function handleFeature(req: IncomingMessage, res: ServerResponse, c
     json(res, 200, { places: places(ctx) })
     return true
   }
-  const run = path === '/acde/snapshot' ? snapshot : path === '/acde/clip' ? clip : path === '/acde/export' ? exportList : undefined
+  const run = path === '/acde/snapshot' ? snapshot : path === '/acde/clip' ? clip : path === '/acde/export' ? exportList : path === '/acde/download' ? download : undefined
   if (!run) return false
   if (req.method !== 'POST') {
     json(res, 405, { error: { code: 'method', message: 'POST only' } })

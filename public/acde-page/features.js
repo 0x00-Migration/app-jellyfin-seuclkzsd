@@ -339,6 +339,16 @@ function currentItemIdFromHash() {
   return m && location.hash.startsWith('#/details') ? m[1] : ''
 }
 
+// jellyfin-web downloads by pressing an <a download> it has just made; a Dopame window has no download
+// manager, so that does nothing. Here the backend puts a copy of the file in Downloads instead.
+const pressLink = HTMLAnchorElement.prototype.click
+HTMLAnchorElement.prototype.click = function () {
+  const m = this.hasAttribute('download') && /\/Items\/([0-9a-f-]{32,36})\/Download/i.exec(this.getAttribute('href') || '')
+  if (!m) return pressLink.call(this)
+  toast(L('Saving to Downloads…', '正在保存到“下载”…'))
+  report(own('/acde/download', { itemId: m[1] }), (r) => L('Saved to Downloads: ', '已保存到“下载”：') + fileName(r.file))
+}
+
 let pending = false
 function schedule() {
   if (pending) return

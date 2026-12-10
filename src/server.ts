@@ -318,6 +318,9 @@ async function startJellyfin() {
     // .NET extracts nothing for a self-contained folder build, but keep its scratch files in the data dir.
     DOTNET_BUNDLE_EXTRACT_BASE_DIR: join(paths.cache, 'dotnet'),
     TMPDIR: process.env.TMPDIR || tmpdir(),
+    // .NET looks for OpenSSL 3 and older by name. Where the system only has OpenSSL 4 it finds none; with
+    // this it tries libssl.so.4 first and then goes on to the versions it already knew.
+    DOTNET_OPENSSL_VERSION_OVERRIDE: process.env.DOTNET_OPENSSL_VERSION_OVERRIDE || '4',
     // ICU and fontconfig (with what it needs) are not part of Dopame OS; they ship in vendor/lib.
     LD_LIBRARY_PATH: [LIB_DIR, ...systemLibs, process.env.LD_LIBRARY_PATH].filter(Boolean).join(':'),
     // .NET tries ICU versions from the newest down; say which one is here.

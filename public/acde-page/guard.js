@@ -9,6 +9,8 @@
 // the backend keeps that page from coming up at all, see forget() in src/extra.ts.)
 ;(function () {
   'use strict'
+  // the page's first script has run: the watchdog written into index.html (src/server.ts) looks for this
+  window.__acdeGuard = true
   var proto = window.Location && window.Location.prototype
   if (!proto) return
   var href = Object.getOwnPropertyDescriptor(proto, 'href')

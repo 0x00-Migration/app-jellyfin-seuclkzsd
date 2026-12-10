@@ -56,7 +56,9 @@ acdev install    # 构建并安装到 ~/.local/share/acde/packages/jellyfin
 | 网页客户端的“下载”：改为由后端把这个条目的文件复制一份到用户的“下载”文件夹，重名时加编号，完成后页面提示文件名；仍按 Jellyfin 的规则，只有“允许下载媒体”的用户能用 | 网页客户端靠按一个 `<a download>` 链接来下载，Dopame 的窗口没有下载管理，按了没有任何反应 | `public/acde-page/features.js`、`src/features.ts` |
 | 播放器的“全屏”按钮：改为让应用窗口进入、退出全屏；Esc 或离开播放器也会退出 | 页面没有 Fullscreen API，这个按钮原本没有效果 | `public/acde-page/player.js` |
 | 去掉数字输入框上的 `pattern` 属性 | HTML 里数字输入框的 `pattern` 没有意义，浏览器不看它；Dopame 的渲染器会按它校验，于是 `pattern="[0-9]*"` 的框填 1.5 这样的值时表单存不了 | `public/acde-page/names.js` |
-| 大文件分段直放：超过 70 MB、本来可以直接播放的视频，改为一段一段给页面。后端改写 Jellyfin 对“这个条目怎么播”的回答，让播放地址指向 `/acde/window.mp4`，它用随包的 ffmpeg 从请求的位置起切出不超过约 48 MB 的一段（只复制音视频流，不重新编码）。网页客户端把它当作“从某个位置开始的流”：显示的时间是整部影片的时间，拖动进度时向后端要新的一段；一段快播完时页面自动要下一段，中间停顿一两秒 | Dopame 的页面要把 `<video>` 请求的整个回答读进内存才开始播放，回答超过约 80 MB 时页面进程会直接消失。在 dopameos-20261205 上实测：75 MB 的文件 2 秒开播，91 MB 和 107 MB 的文件播不出来，几分钟后应用窗口消失；后端自己送出 107 MB 只要 0.4 秒，所以不是传输慢 | `src/features.ts`、`src/server.ts`、`public/acde-page/film.js`、`public/acde-page/player.js` |
+| 大文件分段直放：超过 70 MB、本来可以直接播放的视频，改为一段一段给页面。后端改写 Jellyfin 对“这个条目怎么播”的回答，让播放地址指向 `/acde/window.mp4`，它用随包的 ffmpeg 从请求的位置起切出不超过约 48 MB 的一段（只复制音视频流，不重新编码）。网页客户端把它当作“从某个位置开始的流”：显示的时间是整部影片的时间，拖动进度时向后端要新的一段；一段快播完时页面自动要下一段，中间停顿一两秒 | Dopame 的页面要把 `<video>` 请求的整个回答读进内存才开始播放（它只发一个不带 Range 的请求），文件越大越占内存、开播越慢。在 dopameos-20261205 上、应用内存上限还是默认的 1 GiB 时实测：75 MB 的文件 2 秒开播，91 MB 和 107 MB 的文件播不出来，几分钟后整个应用因为超出内存上限被系统结束；后端自己送出 107 MB 只要 0.4 秒，所以不是传输慢。上限提到 4 GiB（见下一行）之后，没有再测不分段时能播多大的文件，分段的做法保留 | `src/features.ts`、`src/server.ts`、`public/acde-page/film.js`、`public/acde-page/player.js` |
+| 配置里设 `"heapMb": 1024` | 应用整个沙箱（后端、Jellyfin 服务端、ffmpeg、页面）的内存上限是 `heapMb` 的 4 倍，不写时是 1 GiB；Jellyfin 约 450 MB、页面约 350 MB，几乎占满。设了以后上限是 4 GiB（在虚拟机上看到 `MemoryMax` 从 1073741824 变成 4294967296） | `acde.config.jsonc` |
+| 首页里写进一小段内联脚本（看门狗）：记下首页点名的每个脚本是否送到；连续 10 秒没有新的脚本送到、而还有没送到的，就把缺的按顺序重新请求一遍（最多 3 次）；仍然不行就在窗口里写明“请关闭窗口重新打开” | 在 dopameos-20261205 上，应用启动偶尔（今天约 80 次启动里遇到 4 次）停在空白窗口：页面收到了首页，但首页里的脚本只执行了前面零个或一个，后面的一直没有送到。没有找到原因，也无法按需复现。已确认正常启动时它不会动作（35 个脚本全部记为送到）；它能不能把真正卡住的启动救回来，见下面“验证情况” | `src/server.ts`（`WATCHDOG`）、`public/acde-page/guard.js` |
 | 启动时“等上一个 Jellyfin 退出”只认 Jellyfin 程序本身 | 应用每次启动都在新的进程号空间里，上次留下的进程号可能正好是这次后端自己的某个进程；原来的判断只看命令行里有没有 “jellyfin”（安装目录里就有），等 6 秒后把它杀掉，后端被系统重启，页面停在“服务器不可用”。关闭应用后马上重开、而上次的 Jellyfin 来不及删掉进程号文件时会遇到 | `src/server.ts`（`waitForPrevious`） |
 | 声明 `fs` 能力，列出 视频、音乐、图片、下载 四个共享文件夹 | 让随包的 Jellyfin 读得到用户的媒体，让新功能能把文件存到用户找得到的地方 | `acde.config.jsonc` |
 | 新功能和总管可调用的功能 | 见下面两节 | `src/features.ts`、`public/acde-page/features.js`、`public/acde-page/actions.js` |
@@ -147,6 +149,28 @@ acdev install    # 构建并安装到 ~/.local/share/acde/packages/jellyfin
 | `export_clip` | 导出片段到 视频/Jellyfin Clips | 新功能 3 |
 | `export_library_list` | 导出片库清单到 下载 | 新功能 4 |
 
+**每个功能的测试数据和预期结果** —— 从刚装好、还没做首次设置的状态开始，按表里的顺序调用（`acdev action jellyfin <功能> '<参数>'`，或者把“可以这样对总管说”一栏的话交给总管）。示例影片是随包的 Big Buck Bunny（90 秒）。
+
+| 功能 | 核心任务 | 测试数据（参数） | 可以这样对总管说 | 预期结果 |
+| --- | --- | --- | --- | --- |
+| `get_status` | 入口 | `{}` | 看看 Jellyfin 现在是什么状态 | 首次设置前：`setupCompleted: false`，`next` 提示调用 `setup_server`；设置后：`signedIn: true`、`user: "admin"`、`libraries` 里有“示例电影” |
+| `setup_server` | 1 | `username` 填 admin，`password` 填自己定的管理员密码，`addSampleLibrary` 填 true | 帮我完成 Jellyfin 的首次设置，管理员叫 admin，密码用（你定的密码），加上示例片库 | `ok: true`，窗口进入首页并已登录；随后 `get_status` 显示 `setupCompleted: true`、`user: "admin"`、媒体库“示例电影” |
+| `sign_in` | 1、4 | `username` 填 admin，`password` 填上一步定的密码 | 用 admin 登录 Jellyfin | 返回 `user: "admin"`、`isAdministrator: true`，窗口显示该用户的首页；密码错时返回 `error.code: "sign_in_failed"` |
+| `list_libraries` | 1 | `{}` | 有哪些媒体库 | 列出“示例电影”（类型 movies、文件夹路径），以及本机可用来建库的文件夹 `folders`（`place` 为 sample、sample-movies、videos、music、pictures、downloads） |
+| `add_library` | 1 | `{"name":"我的视频","kind":"movies","place":"videos"}` | 用“视频”文件夹建一个叫“我的视频”的电影库 | 返回新库的名字和文件夹；`list_libraries` 里多出“我的视频” |
+| `scan_libraries` | 2 | `{}` | 扫描一下媒体库，告诉我有哪些影片 | 等扫描结束后返回 `videos: 1` 和标题 `["Big Buck Bunny"]` |
+| `list_movies` | 2 | `{"query":"bunny"}` | 片库里有什么电影 | `count: 1`，一条：标题 Big Buck Bunny、年份 2008、`durationSeconds: 90`、类型 Animation / Comedy / Short、简介 |
+| `get_movie` | 2 | `{"title":"Big Buck Bunny"}` | Big Buck Bunny 的详细信息 | 文件路径、`container: "mp4"`、`durationSeconds: 90`、视频流 h264 640×360、音频流 aac、`rating: "G"`、导演 Sacha Goedegebure、工作室 Blender Foundation |
+| `play_movie` | 3 | `{"title":"Big Buck Bunny","positionSeconds":30}` | 从第 30 秒开始播放 Big Buck Bunny | 窗口进入播放器并出画面；返回 `playing: true`、`positionSeconds` 约 30～31、`durationSeconds: 90`、`width: 640`、`height: 360` |
+| `control_playback` | 3 | 依次 `{"command":"seek","positionSeconds":70}`、`{"command":"pause"}`、`{"command":"status"}`、`{"command":"stop"}` | 跳到 1 分 10 秒，然后暂停，告诉我停在哪 | seek 后 `positionSeconds` 约 70～71；pause 后 `paused: true`；stop 后窗口回到详情页，返回 `playing: false`。没在播放时，status 返回 `playing: false`，其余命令返回 `error.code: "not_playing"` |
+| `list_users` | 4 | `{}` | 有哪些用户，各自能看什么 | 列出 admin（`libraries: "all"`）和已建的其他用户 |
+| `create_user` | 4 | `username` 填 kid，`password` 填给这个用户定的密码，`libraries` 填 `[]` | 新建用户 kid，密码用（你定的密码），不让他看任何媒体库 | `ok: true`；`list_users` 里多出 kid，`libraries: []`；之后 `sign_in` 成 kid，`list_movies` 返回 `count: 0`，首页没有媒体库 |
+| `save_snapshot` | 新功能 2 | `{"title":"Big Buck Bunny","positionSeconds":20}` | 把 Big Buck Bunny 第 20 秒的画面存成图片 | 返回文件路径和大小；“图片/Jellyfin”里多一张 `Big Buck Bunny 00-00-20.png` |
+| `export_clip` | 新功能 3 | `{"title":"Big Buck Bunny","startSeconds":10,"endSeconds":20}` | 把 Big Buck Bunny 的 10 到 20 秒导出成一个片段 | 返回文件路径、大小和起止秒数；“视频/Jellyfin Clips”里多一个 `Big Buck Bunny 00-00-10 to 00-00-20.mp4`（重名时加编号） |
+| `export_library_list` | 新功能 4 | `{"format":"csv"}` | 把片库清单导出成 CSV | 返回文件路径和 `items: 1`；“下载”里多一个 `jellyfin-library-<日期时间>.csv` |
+
+`setup_server`、`sign_in`、`add_library`、`scan_libraries`、`play_movie`、`control_playback`、`create_user`、`save_snapshot`、`export_clip`、`export_library_list` 标为 `risky`（会改动数据或窗口状态），其余标为只读；没有会删除数据的功能。
+
 **验证情况** —— 在 Dopame OS 虚拟机（dopameos-20261205）上：
 - 15 个功能都用 `acdev action jellyfin <功能名> … --session vm` 各调过至少一次（`setup_server` 是在清空应用数据后调的），包括参数错误、片名不存在、未在播放等出错情况。
 - 给系统自带的“Dopa 总管”配了一个 OpenAI 兼容的模型服务（deepseek-v4-flash），用自然语言让它做了三件事，它自己选功能并调通：首次设置并报告扫描结果（`get_status` → `setup_server` → `scan_libraries` → `list_movies`）、从第 30 秒播放并暂停（`play_movie` → `control_playback`）、新建不能看任何媒体库的用户（`create_user` → `list_users`）。
@@ -156,6 +180,7 @@ acdev install    # 构建并安装到 ~/.local/share/acde/packages/jellyfin
 
 ## 已知问题和限制
 
+- **启动偶尔停在空白窗口**（上面“改了什么”里有次数）。遇到时关闭窗口重新打开即可，数据不受影响。
 - **启动要等约 10 秒**（Jellyfin 是个不小的 .NET 程序），第一次更久；期间窗口显示启动提示和已等待的秒数。
 - **大的视频文件是分段播放的。** 超过 70 MB 的视频每段约 48 MB（时长随码率而定，码率 8 Mbps 的影片每段约 48 秒，1 Mbps 的约 6 分钟）。一段播完接下一段时会停顿一两秒；拖动进度不是立刻跳，而是重新取一段，也要一两秒；每段从最近的关键帧开始，所以落点可能比指定的位置早几秒。暂停时用“跳到时间”跳转后，影片会接着播放。超过 80 MB 的**音频**文件没有做分段，没有测过，按同样的原因估计播不了。
 - **只能播放 Dopame OS 能直接解码的文件。** 页面没有 MediaSource，所以 Jellyfin 的 HLS 转码播放用不了；已验证能播的是 MP4（H.264 + AAC）。系统的 GStreamer 插件里还有 Matroska / WebM、VP8 / VP9、AV1、H.265、MP3、Opus、Vorbis、FLAC 的解封装和解码，这些格式应当也能直接播，但没有逐一验证。需要转码才能播的文件会报“播放错误”。

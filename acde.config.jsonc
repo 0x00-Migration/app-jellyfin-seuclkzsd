@@ -7,6 +7,10 @@
   // The pages come from the backend: Jellyfin's own web client, served by the bundled Jellyfin server.
   "entry": "/",
   "size": [1120, 720],
+  // Memory: the app's whole sandbox (this backend, the Jellyfin server, ffmpeg and the page) is capped at four
+  // times heapMb. Without it the cap is 1 GiB, which Jellyfin (about 450 MB) and the page (about 350 MB)
+  // nearly fill before a video is loaded.
+  "heapMb": 1024,
   // fs roots: the user's media folders, so a library can point at them (the bundled Jellyfin server reads
   // them) and the added features can save a frame or a list where the user finds it.
   "capabilities": { "fs": { "roots": ["videos", "music", "pictures", "downloads"] } },

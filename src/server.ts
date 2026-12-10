@@ -593,6 +593,73 @@ function serveStatic(req: IncomingMessage, res: ServerResponse, file: string) {
   createReadStream(file).on('error', () => res.destroy()).pipe(res)
 }
 
+// Now and then (a few starts in a hundred on dopameos-20261205) the page receives index.html and then
+// stops part of the way through the files it names: a script is never delivered, the ones after it never
+// run, and the window stays blank for good. This small script is written into the document itself, so it
+// runs even then. It notes every script as it arrives. When none has arrived for ten seconds and some are
+// still missing, it asks for the missing ones again, in order (up to three times); if that does not help
+// either, it says what to do instead of leaving a blank window. Only the scripts index.html itself names
+// are watched (they are marked data-acde below), and one that fails outright is left alone. The last script, /acde/wait.js, is held
+// by this backend until Jellyfin is up, so on its own it only counts as missing once the backend says
+// Jellyfin is ready.
+const WATCHDOG = `(function(){
+var d = document, last = Date.now(), tries = 0, log = window.__acdeWatch = []
+function mark(name){ return function(e){ var t = e.target; if (t && t.tagName === 'SCRIPT' && t.src) { t[name] = 1; last = Date.now() } } }
+d.addEventListener('load', mark('__acdeDone'), true)
+d.addEventListener('error', mark('__acdeFailed'), true)
+function missing(){ return [].slice.call(d.querySelectorAll('script[data-acde][src]')).filter(function(s){ return !s.__acdeDone && !s.__acdeFailed }) }
+function say(){
+  var zh = (navigator.language || '').toLowerCase().indexOf('zh') === 0, b = d.createElement('div')
+  b.setAttribute('role', 'alert')
+  b.style.cssText = 'position:fixed;left:0;right:0;top:40%;text-align:center;font:16px/1.6 system-ui,sans-serif;color:#ddd;padding:0 2em;z-index:99999'
+  b.textContent = zh ? 'Jellyfin 的页面没有加载完成。请关闭这个窗口，再从“应用”里重新打开 Jellyfin。' : 'The page did not finish loading. Close this window and open Jellyfin again.'
+  ;(d.body || d.documentElement).appendChild(b)
+}
+function again(list){
+  tries++
+  log.push('again ' + tries + ': ' + list.length + ' from ' + list[0].src)
+  var i = 0
+  function next(){
+    last = Date.now()
+    if (i >= list.length) return
+    var o = list[i++], n = d.createElement('script')
+    if (o.type) n.type = o.type
+    n.setAttribute('data-acde', '')
+    n.src = o.src.replace(/[?&]again=[0-9]+/, '') + (o.src.indexOf('?') < 0 ? '?' : '&') + 'again=' + tries
+    n.onload = next
+    n.onerror = next
+    o.__acdeDone = 1
+    if (o.parentNode) o.parentNode.removeChild(o)
+    d.head.appendChild(n)
+  }
+  next()
+}
+function check(){
+  var m = missing()
+  if (!m.length) return
+  if (Date.now() - last < 10000) return setTimeout(check, 2000)
+  if (m.length === 1 && m[0].src.indexOf('/acde/wait.js') >= 0) {
+    var x = new XMLHttpRequest()
+    x.open('GET', '/acde/status')
+    x.onload = function(){
+      var ready = false
+      try { ready = JSON.parse(x.responseText).state === 'ready' } catch (e) {}
+      if (!ready) last = Date.now()
+      else if (m[0].__acdeAsked) { if (tries < 3) again(m); else return say() }
+      else { m[0].__acdeAsked = 1; last = Date.now() - 5000 }
+      setTimeout(check, 2000)
+    }
+    x.onerror = function(){ last = Date.now(); setTimeout(check, 2000) }
+    x.send()
+    return
+  }
+  if (tries >= 3) return say()
+  again(m)
+  setTimeout(check, 2000)
+}
+setTimeout(check, 4000)
+})()`
+
 let indexCache: { key: string; html: string } | undefined
 function indexHtml(file: string): string {
   const st = statSync(file)
@@ -601,11 +668,13 @@ function indexHtml(file: string): string {
     // The adapter's page script (start-up notice, names for unlabeled controls, the added features, the
     // actions the system agent can call) is loaded by one tag added to jellyfin-web's index.html.
     const html = readFileSync(file, 'utf8')
-      .replace('<head>', '<head><script src="/acde-page/guard.js"></script><script src="/acde/known.js"></script><script type="module" src="/acde-page/boot.js"></script>')
+      .replace('<head>', '<head><script>' + WATCHDOG + '</script><script src="/acde-page/guard.js"></script><script src="/acde/known.js"></script><script type="module" src="/acde-page/boot.js"></script>')
       .replace('</head>', '<link rel="stylesheet" href="/acde-page/compat.css"></head>')
       // start-up notice, then a script the backend answers only when Jellyfin is up (see notice.js)
       .replace(/(<body[^>]*>)/, '$1<script src="/acde-page/notice.js"></script>')
       .replace('</body>', '<script src="/acde/wait.js"></script></body>')
+      // the scripts the watchdog watches
+      .replace(/<script(?=[^>]*\ssrc=)/g, '<script data-acde')
     indexCache = { key, html }
   }
   return indexCache.html

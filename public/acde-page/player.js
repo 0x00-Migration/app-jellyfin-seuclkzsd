@@ -9,6 +9,7 @@
 //   - while paused, a small "jump to time" box: the progress slider can only be dragged or clicked at a
 //     point, which someone who works by named elements (not by pixel) cannot do.
 import { L } from './api.js'
+import { section, filmTime, seekFilm } from './film.js'
 
 const page = () => {
   const el = document.getElementById('videoOsdPage')
@@ -62,8 +63,13 @@ function seekBox(view) {
       said.textContent = L('Write seconds, or min:sec', '请写秒数，或 分:秒')
       return
     }
-    const to = Math.min(at, Number.isFinite(v.duration) ? Math.max(0, v.duration - 1) : at)
-    v.currentTime = to
+    let to
+    try {
+      to = seekFilm(v, at)
+    } catch (e) {
+      said.textContent = String(e.message || e)
+      return
+    }
     said.textContent = L('Now at ', '已跳到 ') + clock(to)
   }
   // the button and Enter each jump by themselves: Dopame's renderer does not submit a form on a button press
@@ -147,7 +153,26 @@ async function fullscreen() {
   }, 1000)
 }
 
+// A large file plays a section at a time. Just before the section in hand runs out, ask for the one after
+// it, so the film goes on (with a short pause) instead of stopping as if it had ended.
+let asked = ''
+function nextSection() {
+  const v = video()
+  const s = v && section(v)
+  if (!s || v.paused || !Number.isFinite(v.duration) || v.duration < 2) return
+  const end = s.start + v.duration
+  if (v.currentTime < v.duration - 0.6 || end >= s.total - 1.5) return
+  if (asked === v.currentSrc) return
+  asked = v.currentSrc
+  try {
+    seekFilm(v, Math.min(filmTime(v) + 0.6, s.total - 1))
+  } catch (e) {
+    console.warn('[jellyfin-app] next section:', e)
+  }
+}
+
 export function startPlayer() {
   setInterval(tick, 1000)
+  setInterval(nextSection, 200)
   fullscreen()
 }

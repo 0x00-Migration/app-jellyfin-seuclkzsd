@@ -14,7 +14,7 @@ import { basename, extname, join, normalize } from 'node:path'
 import { tmpdir } from 'node:os'
 import { handleExtra } from './extra'
 import { baseCss, familyCss } from './fonts'
-import { handleFeature, jellyfin, rewriteBrowse, type FeatureCtx } from './features'
+import { handleFeature, jellyfin, rewriteBrowse, rewritePlaybackInfo, type FeatureCtx } from './features'
 
 const HERE = import.meta.dir
 const ROOT = join(HERE, '..')
@@ -44,7 +44,7 @@ let lastError = ''
 let child: ChildProcess | undefined
 // what the bundled programs need in their environment (set when Jellyfin starts; ffmpeg runs with it too)
 let programEnv: Record<string, string> = { ...(process.env as Record<string, string>) }
-const featureCtx = (): FeatureCtx => ({ socket: paths.socket, ffmpeg: FFMPEG, mediaDir: paths.media, env: programEnv })
+const featureCtx = (): FeatureCtx => ({ socket: paths.socket, ffmpeg: FFMPEG, mediaDir: paths.media, env: programEnv, scratch: join(paths.cache, 'sections') })
 
 // the id Jellyfin keeps in its data folder (it writes the file on its first start)
 function storedServerId(): string | undefined {
@@ -255,10 +255,14 @@ async function waitForPrevious() {
   try {
     pid = Number(readFileSync(PID_FILE, 'utf8').trim())
   } catch {}
-  if (!pid || pid === process.pid) return
+  if (!pid || pid === process.pid || pid === process.ppid || pid === 1) return
   const isJellyfin = () => {
     try {
-      return readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('jellyfin')
+      // Only the Jellyfin program itself. Every process of this app has "jellyfin" somewhere in its command
+      // line (the package folder), and each start of the app is a new process-number space, so the number
+      // in a file left behind can belong to anything, this backend's own helpers included.
+      const argv = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0')
+      return argv[0].endsWith('/jellyfin/jellyfin') && argv.includes('--datadir')
     } catch {
       return false
     }
@@ -457,8 +461,11 @@ function whenReady(req: IncomingMessage, res: ServerResponse) {
 }
 
 function forward(req: IncomingMessage, res: ServerResponse) {
+  // "how do I play this item": the answer is changed for large files (src/features.ts, sections)
+  const info = req.method === 'POST' ? /^\/Items\/([0-9a-fA-F-]{32,36})\/PlaybackInfo\/?$/.exec((req.url || '').split('?')[0]) : null
+  let startTicks = Number(new URL(req.url || '/', 'http://acde.local').searchParams.get('StartTimeTicks')) || 0
   const up = httpRequest(
-    { socketPath: paths.socket, path: req.url, method: req.method, headers: hopHeaders(req.headers), agent: false },
+    { socketPath: paths.socket, path: req.url, method: req.method, headers: info ? { ...hopHeaders(req.headers), 'accept-encoding': 'identity' } : hopHeaders(req.headers), agent: false },
     (ur) => {
       const headers: Record<string, string | string[]> = {}
       for (const [k, v] of Object.entries(ur.headers)) {
@@ -480,6 +487,26 @@ function forward(req: IncomingMessage, res: ServerResponse) {
         })
         return
       }
+      if (info && ur.statusCode === 200) {
+        const chunks: Buffer[] = []
+        ur.on('data', (c) => chunks.push(c))
+        ur.on('end', () => {
+          const raw = Buffer.concat(chunks)
+          const auth = String(req.headers.authorization || req.headers['x-emby-authorization'] || '')
+          const token = /Token="([^"]+)"/.exec(auth)?.[1] || String(req.headers['x-emby-token'] || '') || new URL(req.url || '/', 'http://acde.local').searchParams.get('api_key') || ''
+          let body: Buffer = raw
+          try {
+            const changed = token ? rewritePlaybackInfo(info[1], raw.toString('utf8'), startTicks, token) : undefined
+            if (changed !== undefined) body = Buffer.from(changed)
+          } catch (e) {
+            log(`playback info left as it was: ${(e as Error).message}`)
+          }
+          delete headers['content-length']
+          res.writeHead(200, { ...headers, 'content-length': String(body.length) })
+          res.end(body)
+        })
+        return
+      }
       res.writeHead(ur.statusCode || 502, ur.statusMessage, headers)
       ur.pipe(res)
       res.on('close', () => ur.destroy())
@@ -491,7 +518,19 @@ function forward(req: IncomingMessage, res: ServerResponse) {
     res.writeHead(502, { 'content-type': 'application/json', 'retry-after': '1' })
     res.end(JSON.stringify({ error: 'jellyfin_unreachable', message: String(e.message || e) }))
   })
-  req.pipe(up)
+  if (info) {
+    // the position to start at is in the request's body
+    const chunks: Buffer[] = []
+    req.on('data', (c) => chunks.push(c))
+    req.on('end', () => {
+      const body = Buffer.concat(chunks)
+      try {
+        const asked = JSON.parse(body.toString('utf8') || '{}')
+        if (Number(asked.StartTimeTicks) > 0) startTicks = Number(asked.StartTimeTicks)
+      } catch (e) {}
+      up.end(body)
+    })
+  } else req.pipe(up)
   req.on('aborted', () => up.destroy())
 }
 
@@ -577,9 +616,10 @@ const server = createServer((req, res) => {
   const pathname = url.split('?')[0]
   if (DEBUG) {
     const t0 = Date.now()
+    if (/^\/(Videos|Audio)\//i.test(pathname)) log(`DEBUG media ${req.method} ${pathname.slice(0, 60)} range=${req.headers.range || '-'}`)
     res.on('close', () => {
       if (!res.writableFinished) log(`DEBUG closed before finish: ${req.method} ${url.slice(0, 80)} after ${Date.now() - t0} ms (headersSent ${res.headersSent})`)
-      else if (!pathname.includes('.')) log(`DEBUG done ${res.statusCode} ${req.method} ${url.slice(0, 80)} ${Date.now() - t0} ms`)
+      else if (!pathname.includes('.') || /^\/(Videos|Audio)\//i.test(pathname)) log(`DEBUG done ${res.statusCode} ${req.method} ${url.slice(0, 80)} ${Date.now() - t0} ms`)
     })
   }
   if (url.startsWith('/acde/')) {

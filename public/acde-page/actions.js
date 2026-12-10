@@ -6,6 +6,7 @@
 // an action called right after the app opens waits for them instead of failing.
 import { actions } from 'acde:actions'
 import { AppError, client, jf, own, signedIn, sleep, currentItemId } from './api.js'
+import { filmTime, filmDuration, seekFilm } from './film.js'
 import { addSampleLibrary, saveSnapshot, exportClip, exportLibraryList } from './features.js'
 
 const ok = (output) => ({ ok: true, output })
@@ -149,6 +150,15 @@ async function waitFor(test, ms, what) {
   }
 }
 
+// after a seek: wait until the player is at the place (a large file loads a new section, which takes a moment)
+async function settledAt(at) {
+  for (let i = 0; i < 100; i++) {
+    await sleep(200)
+    const v = video()
+    if (v && v.readyState >= 2 && !v.seeking && Math.abs(filmTime(v) - at) < 15) return
+  }
+}
+
 function playbackOut() {
   const v = video()
   if (!v || !currentItemId()) return { playing: false }
@@ -156,8 +166,8 @@ function playbackOut() {
     playing: !v.paused && !v.ended,
     paused: v.paused,
     itemId: currentItemId(),
-    positionSeconds: Math.round(v.currentTime * 10) / 10,
-    durationSeconds: Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : null,
+    positionSeconds: Math.round(filmTime(v) * 10) / 10,
+    durationSeconds: filmDuration(v) === null ? null : Math.round(filmDuration(v) * 10) / 10,
     width: v.videoWidth,
     height: v.videoHeight,
   }
@@ -277,7 +287,12 @@ handle('play_movie', async (a) => {
   window.Emby.Page.show(`/details?id=${it.Id}&serverId=${api.serverId()}`)
   const button = await waitFor(() => {
     if (!location.hash.includes(it.Id)) return null
-    return [...document.querySelectorAll('.mainDetailButtons .btnPlay, .mainDetailButtons .btnReplay')].find((b) => !b.classList.contains('hide') && b.offsetParent !== null)
+    // the page of the item shown before stays on the screen for a moment: take the button of this item's page
+    return [...document.querySelectorAll('.mainDetailButtons .btnPlay, .mainDetailButtons .btnReplay')].find((b) => {
+      if (b.classList.contains('hide') || b.offsetParent === null) return false
+      const page = b.closest('.page, .mainAnimatedPage') || document
+      return [...page.querySelectorAll('h1, .itemName')].some((h) => h.textContent.trim().toLowerCase().includes(String(it.Name).toLowerCase()))
+    })
   }, 20000, 'the item page did not show a Play button')
   await sleep(300)
   // "Play" resumes where the user stopped; the hidden-or-shown "Play from beginning" button restarts
@@ -288,10 +303,18 @@ handle('play_movie', async (a) => {
     return el && currentItemId() === it.Id && el.readyState >= 2 ? el : null
   }, 30000, 'playback did not start (the player reported no video)')
   if (at !== undefined) {
-    v.currentTime = Math.min(at, Number.isFinite(v.duration) ? Math.max(0, v.duration - 1) : at)
-    await sleep(800)
+    // right after it starts the web client may still put the player back to where it began: seek, and
+    // seek again if the position did not hold
+    for (let i = 0; i < 3; i++) {
+      seekFilm(video() || v, at)
+      await settledAt(at)
+      await sleep(900)
+      const w = video()
+      if (w && Math.abs(filmTime(w) - at) < 15) break
+    }
   }
-  if (v.paused) await v.play().catch(() => {})
+  const now = video() || v
+  if (now.paused) await now.play().catch(() => {})
   return { title: it.Name, ...playbackOut() }
 })
 
@@ -304,7 +327,8 @@ handle('control_playback', async (a) => {
   else if (command === 'resume') await v.play().catch(() => {})
   else if (command === 'seek') {
     const at = numArg(a.positionSeconds, 'positionSeconds', { required: true })
-    v.currentTime = Math.min(at, Number.isFinite(v.duration) ? Math.max(0, v.duration - 1) : at)
+    seekFilm(v, at)
+    await settledAt(at)
   } else if (command === 'stop') {
     const stop = document.querySelector('.videoOsdBottom .btnStop, .btnStop')
     if (stop) stop.click()
@@ -363,7 +387,7 @@ handle('save_snapshot', async (a) => {
   else id = currentItemId()
   if (!id) throw new AppError('bad_argument', 'give id or title, or call it while a video plays')
   const v = video()
-  if (at === undefined) at = v && currentItemId() === id ? v.currentTime : 0
+  if (at === undefined) at = v && currentItemId() === id ? filmTime(v) : 0
   const r = await saveSnapshot(id, at)
   return { file: r.file, positionSeconds: r.positionSeconds, bytes: r.bytes, title: r.title }
 })

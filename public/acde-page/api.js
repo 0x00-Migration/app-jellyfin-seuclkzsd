@@ -127,7 +127,8 @@ export function toast(text, isError) {
 export function currentItemId() {
   const v = document.querySelector('video.htmlvideoplayer, video')
   const src = v && (v.currentSrc || v.src || '')
-  let m = /\/Videos\/([0-9a-fA-F-]{32,36})\//.exec(src || '')
+  // a large file plays from /acde/window.mp4?itemId=… (src/features.ts, sections)
+  let m = /\/Videos\/([0-9a-fA-F-]{32,36})\//.exec(src || '') || /\/acde\/window\.mp4\?itemId=([0-9a-fA-F-]{32,36})/.exec(src || '')
   if (m) return m[1]
   m = /[?&]id=([0-9a-fA-F-]{32,36})/.exec(location.hash)
   return m ? m[1] : ''

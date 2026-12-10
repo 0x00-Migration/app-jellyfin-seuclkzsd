@@ -12,6 +12,7 @@
 //
 // Everything here is added next to jellyfin-web's own controls, with native buttons and inputs that
 // carry text or an aria-label, so it can be operated by keyboard and read by the system agent.
+import { filmTime } from './film.js'
 import { L, AppError, client, jf, own, toast, currentItemId, signedIn, sleep } from './api.js'
 
 // ---------------------------------------------------------------- what the features do
@@ -176,7 +177,7 @@ const fmtTime = (s) => {
 function snapshotNow(itemId) {
   const v = document.querySelector('video')
   const playing = v && currentItemId() === itemId && Number.isFinite(v.currentTime)
-  const at = playing ? v.currentTime : 0
+  const at = playing ? filmTime(v) : 0
   return report(saveSnapshot(itemId, at), (r) => L(`Snapshot saved: Pictures/Jellyfin/${fileName(r.file)}`, `截图已保存：图片/Jellyfin/${fileName(r.file)}`))
 }
 
@@ -188,7 +189,7 @@ async function clipDialog(itemId) {
     duration = (it.RunTimeTicks || 0) / 1e7
   } catch {}
   const v = document.querySelector('video')
-  const from = v && currentItemId() === itemId ? Math.floor(v.currentTime) : 0
+  const from = v && currentItemId() === itemId ? Math.floor(filmTime(v)) : 0
   const to = duration ? Math.min(duration, from + 30) : from + 30
   dialog(L('Export clip', '导出片段'), (box, dlg) => {
     box.append(note(L('Saves a part of this video to Videos/Jellyfin Clips without re-encoding. Times are seconds or m:ss.', '把视频的一段原样（不重新编码）保存到 视频/Jellyfin Clips。时间可写秒数或 分:秒。')))

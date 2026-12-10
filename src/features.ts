@@ -11,7 +11,7 @@
 // Routes that touch a library item take the web client's own access token and ask Jellyfin for the item
 // with it, so a user only reaches what Jellyfin lets that user see.
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { copyFile } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
 import { request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -23,6 +23,7 @@ export interface FeatureCtx {
   ffmpeg: string
   mediaDir: string // the copied sample library
   env: Record<string, string> // the environment the bundled programs need (loader, libraries)
+  scratch: string // a folder for short-lived files
 }
 
 export interface Place {
@@ -273,12 +274,102 @@ async function exportList(ctx: FeatureCtx, token: string, a: Record<string, unkn
   return { file: out, folder: 'Downloads', format, items: rows.length, bytes: statSync(out).size }
 }
 
+// ---------------------------------------------------------------- large files, played a section at a time
+//
+// A Dopame page reads the whole answer to a <video> request into memory before it plays, and the page
+// dies when that answer is larger than about 80 MB (75 MB plays, 91 MB does not; dopameos-20261205). So a
+// larger file that Jellyfin would play directly is given to the page a section at a time: Jellyfin's
+// answer to "how do I play this" is changed to point at /acde/window.mp4, which cuts the section that
+// starts at the asked position out of the file (stream copy, no re-encoding). The web client treats it
+// like any stream that starts at an offset: it adds the offset to the time it shows, and asks for a new
+// section when the user seeks. public/acde-page/player.js asks for the next section when one ends.
+export const WHOLE_FILE_LIMIT = 70 * 1024 * 1024
+const SECTION_BYTES = 48 * 1024 * 1024
+
+interface Source {
+  Id?: string
+  Path?: string
+  Protocol?: string
+  Size?: number
+  RunTimeTicks?: number
+  SupportsDirectPlay?: boolean
+  SupportsDirectStream?: boolean
+  SupportsTranscoding?: boolean
+  TranscodingUrl?: string
+  TranscodingSubProtocol?: string
+  TranscodingContainer?: string
+}
+
+/** Changes a PlaybackInfo answer so that large directly-playable files are played in sections. */
+export function rewritePlaybackInfo(itemId: string, text: string, startTicks: number, token: string): string | undefined {
+  let info: { MediaSources?: Source[] }
+  try {
+    info = JSON.parse(text)
+  } catch (e) {
+    return undefined
+  }
+  let changed = false
+  for (const s of info.MediaSources || []) {
+    if (!s.SupportsDirectPlay || s.Protocol !== 'File' || !s.Size || s.Size <= WHOLE_FILE_LIMIT || !s.RunTimeTicks) continue
+    const total = s.RunTimeTicks / 1e7
+    const start = Math.max(0, Math.min(startTicks / 1e7, total - 1))
+    s.SupportsDirectPlay = false
+    s.SupportsDirectStream = false
+    s.SupportsTranscoding = true
+    s.TranscodingSubProtocol = 'http'
+    s.TranscodingContainer = 'mp4'
+    s.TranscodingUrl = `/acde/window.mp4?itemId=${itemId}&start=${start.toFixed(3)}&total=${total.toFixed(3)}&api_key=${token.replace(/[^A-Za-z0-9]/g, '')}`
+    changed = true
+  }
+  return changed ? JSON.stringify(info) : undefined
+}
+
+let sectionSeq = 0
+async function section(req: IncomingMessage, res: ServerResponse, url: URL, ctx: FeatureCtx) {
+  const it = await item(ctx, url.searchParams.get('api_key') || '', url.searchParams.get('itemId') || '')
+  const file = videoPath(it)
+  const total = (it.RunTimeTicks || 0) / 1e7
+  if (!(total > 0)) throw new Fail(409, 'no_duration', 'the length of this video is not known')
+  const start = Math.max(0, Math.min(Number(url.searchParams.get('start')) || 0, total - 1))
+  // as long as fits in the size the page can take, at this file's average bit rate
+  const seconds = Math.max(10, Math.floor((SECTION_BYTES / statSync(file).size) * total))
+  mkdirSync(ctx.scratch, { recursive: true })
+  const out = join(ctx.scratch, `section-${process.pid}-${++sectionSeq}.mp4`)
+  try {
+    await ffmpeg(ctx, ['-ss', start.toFixed(3), '-i', file, '-t', String(seconds), '-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy', '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', '-f', 'mp4', out], 120_000)
+    const size = statSync(out).size
+    if (!size) throw new Fail(500, 'ffmpeg_failed', 'no section was written')
+    res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': String(size), 'cache-control': 'no-store' })
+    await new Promise<void>((done) => {
+      const stream = createReadStream(out)
+      stream.on('error', () => res.destroy())
+      res.on('close', () => {
+        stream.destroy()
+        done()
+      })
+      stream.pipe(res)
+    })
+  } finally {
+    rmSync(out, { force: true })
+  }
+}
+
 /** Handles the feature routes; resolves false when the URL is not one of them. */
 export async function handleFeature(req: IncomingMessage, res: ServerResponse, ctx: FeatureCtx): Promise<boolean> {
   const url = new URL(req.url || '/', 'http://acde.local')
   const path = url.pathname
   if (path === '/acde/places' && req.method === 'GET') {
     json(res, 200, { places: places(ctx) })
+    return true
+  }
+  if (path === '/acde/window.mp4' && req.method === 'GET') {
+    try {
+      await section(req, res, url, ctx)
+    } catch (e) {
+      if (res.headersSent) res.destroy()
+      else if (e instanceof Fail) json(res, e.status, { error: { code: e.code, message: e.message } })
+      else json(res, 500, { error: { code: 'failed', message: String((e as Error).message || e) } })
+    }
     return true
   }
   const run = path === '/acde/snapshot' ? snapshot : path === '/acde/clip' ? clip : path === '/acde/export' ? exportList : path === '/acde/download' ? download : undefined

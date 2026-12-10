@@ -5,7 +5,9 @@
 // no button to press. Two things here:
 //   - while the film is paused the controls stay on the screen;
 //   - the picture itself is a named button. Pressing it does what a click on the picture already does in
-//     jellyfin-web (pause or resume, and show the controls); the name says so.
+//     jellyfin-web (pause or resume, and show the controls); the name says so;
+//   - while paused, a small "jump to time" box: the progress slider can only be dragged or clicked at a
+//     point, which someone who works by named elements (not by pixel) cannot do.
 import { L } from './api.js'
 
 const page = () => {
@@ -22,6 +24,59 @@ function wake() {
   try {
     document.dispatchEvent(window.PointerEvent ? new PointerEvent('pointermove', init) : new MouseEvent('mousemove', init))
   } catch (e) {}
+}
+
+// "70", "1:10" or "0:01:10" -> seconds
+function seconds(text) {
+  const parts = String(text).trim().split(':').map((x) => x.trim())
+  if (!parts.length || parts.length > 3 || parts.some((x) => !/^\d+(\.\d+)?$/.test(x))) return NaN
+  return parts.reduce((sum, x) => sum * 60 + Number(x), 0)
+}
+const clock = (t) => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0')
+
+function seekBox(view) {
+  let box = view.querySelector('.acdeSeek')
+  if (box) return box
+  box = document.createElement('form')
+  box.className = 'acdeSeek'
+  box.style.cssText = 'position:fixed;z-index:1;top:4.5em;right:1em;display:none;gap:.5em;align-items:center;padding:.5em .7em;border-radius:.4em;background:rgba(0,0,0,.7);color:#fff;font-size:90%'
+  const label = L('Jump to time (seconds, or min:sec)', '跳到时间（秒，或 分:秒）')
+  const input = document.createElement('input')
+  input.type = 'text'
+  input.setAttribute('aria-label', label)
+  input.placeholder = label
+  input.autocomplete = 'off'
+  input.style.cssText = 'width:13em;padding:.3em .5em;border-radius:.3em;border:1px solid #888;background:#111;color:#fff'
+  const go = document.createElement('button')
+  go.type = 'button'
+  go.textContent = L('Jump', '跳转')
+  go.style.cssText = 'padding:.3em .9em;border-radius:.3em;border:0;background:#00a4dc;color:#fff;cursor:pointer'
+  const said = document.createElement('span')
+  said.setAttribute('role', 'status')
+  box.append(input, go, said)
+  const jump = (e) => {
+    if (e) e.preventDefault()
+    const v = video()
+    const at = seconds(input.value)
+    if (!v || !Number.isFinite(at)) {
+      said.textContent = L('Write seconds, or min:sec', '请写秒数，或 分:秒')
+      return
+    }
+    const to = Math.min(at, Number.isFinite(v.duration) ? Math.max(0, v.duration - 1) : at)
+    v.currentTime = to
+    said.textContent = L('Now at ', '已跳到 ') + clock(to)
+  }
+  // the button and Enter each jump by themselves: Dopame's renderer does not submit a form on a button press
+  box.addEventListener('submit', jump)
+  go.addEventListener('click', jump)
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') jump(e)
+  })
+  // what is typed or pressed here is not a player shortcut or a press on the picture
+  for (const type of ['keydown', 'keyup', 'keypress', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click'])
+    box.addEventListener(type, (e) => e.stopPropagation())
+  view.insertBefore(box, view.firstChild)
+  return box
 }
 
 function tick() {
@@ -44,6 +99,9 @@ function tick() {
     ? L('Picture (paused): press to resume', '画面（已暂停）：点击继续播放')
     : L('Picture (playing): press to pause and show the controls', '画面（播放中）：点击暂停并显示播放控件')
   if (hot.getAttribute('aria-label') !== name) hot.setAttribute('aria-label', name)
+  const box = seekBox(view)
+  const show = v && v.paused && !v.ended ? 'flex' : 'none'
+  if (box.style.display !== show) box.style.display = show
   if (v && v.paused && !v.ended) wake()
 }
 

@@ -228,7 +228,7 @@
     },
     {
       "name": "control_playback",
-      "description": "Control the video that is playing: 'status' reports position and duration, 'pause', 'resume', 'seek' jumps to positionSeconds, 'stop' ends playback and leaves the player.",
+      "description": "Control the video that is playing, by command: 'status' reports position and duration, 'pause', 'resume', 'seek' jumps to positionSeconds, 'stop' ends playback and leaves the player.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -242,14 +242,22 @@
               "stop"
             ]
           },
+          "action": {
+            "type": "string",
+            "description": "Another name for command",
+            "enum": [
+              "status",
+              "pause",
+              "resume",
+              "seek",
+              "stop"
+            ]
+          },
           "positionSeconds": {
             "type": "number",
             "description": "For seek: the position to jump to"
           }
         },
-        "required": [
-          "command"
-        ],
         "additionalProperties": false
       },
       "annotations": {

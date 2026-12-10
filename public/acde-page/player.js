@@ -6,7 +6,8 @@
 //   - while the film is paused the controls stay on the screen;
 //   - the picture itself is a named button. Pressing it does what a click on the picture already does in
 //     jellyfin-web (pause or resume, and show the controls); the name says so;
-//   - while paused, a small "jump to time" box: the progress slider can only be dragged or clicked at a
+//   - while paused, a small "jump to time" box (on the left, under the title: a window wider than the
+//     screen is cut off on the right): the progress slider can only be dragged or clicked at a
 //     point, which someone who works by named elements (not by pixel) cannot do.
 import { L } from './api.js'
 import { section, filmTime, seekFilm } from './film.js'
@@ -40,7 +41,7 @@ function seekBox(view) {
   if (box) return box
   box = document.createElement('form')
   box.className = 'acdeSeek'
-  box.style.cssText = 'position:fixed;z-index:1;top:4.5em;right:1em;display:none;gap:.5em;align-items:center;padding:.5em .7em;border-radius:.4em;background:rgba(0,0,0,.7);color:#fff;font-size:90%'
+  box.style.cssText = 'position:fixed;z-index:1;top:4.5em;left:1em;display:none;gap:.5em;align-items:center;padding:.5em .7em;border-radius:.4em;background:rgba(0,0,0,.7);color:#fff;font-size:90%'
   const label = L('Jump to time (seconds, or min:sec)', '跳到时间（秒，或 分:秒）')
   const input = document.createElement('input')
   input.type = 'text'

@@ -339,7 +339,7 @@ handle('play_movie', async (a) => {
 })
 
 handle('control_playback', async (a) => {
-  const command = str(a.command, 'command', { max: 20 })
+  const command = str(a.command ?? a.action, 'command', { max: 20 })
   const v = video()
   if (command === 'status') return playbackOut()
   if (!v || !currentItemId()) throw new AppError('not_playing', 'nothing is playing: call play_movie first')

@@ -150,6 +150,22 @@ async function waitFor(test, ms, what) {
   }
 }
 
+// Seek, once the player can: a film that plays in sections is moved with the player's own progress slider,
+// which appears a moment after the picture does. Already there (within two seconds) counts as done.
+async function seekTo(at) {
+  for (let i = 0; ; i++) {
+    const v = video()
+    try {
+      if (v && Math.abs(filmTime(v) - at) < 2) return
+      if (v) return void seekFilm(v, at)
+    } catch (e) {
+      if (i >= 20) throw new AppError('failed', String(e.message || e))
+    }
+    if (i >= 20) throw new AppError('not_playing', 'nothing is playing: call play_movie first')
+    await sleep(300)
+  }
+}
+
 // after a seek: wait until the player is at the place (a large file loads a new section, which takes a moment)
 async function settledAt(at) {
   for (let i = 0; i < 100; i++) {
@@ -310,7 +326,7 @@ handle('play_movie', async (a) => {
     // right after it starts the web client may still put the player back to where it began: seek, and
     // seek again if the position did not hold
     for (let i = 0; i < 3; i++) {
-      seekFilm(video() || v, at)
+      await seekTo(at)
       await settledAt(at)
       await sleep(900)
       const w = video()
@@ -331,7 +347,7 @@ handle('control_playback', async (a) => {
   else if (command === 'resume') await v.play().catch(() => {})
   else if (command === 'seek') {
     const at = numArg(a.positionSeconds, 'positionSeconds', { required: true })
-    seekFilm(v, at)
+    await seekTo(at)
     await settledAt(at)
   } else if (command === 'stop') {
     const stop = document.querySelector('.videoOsdBottom .btnStop, .btnStop')

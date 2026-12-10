@@ -290,13 +290,17 @@ handle('play_movie', async (a) => {
     // the page of the item shown before stays on the screen for a moment: take the button of this item's page
     return [...document.querySelectorAll('.mainDetailButtons .btnPlay, .mainDetailButtons .btnReplay')].find((b) => {
       if (b.classList.contains('hide') || b.offsetParent === null) return false
-      const page = b.closest('.page, .mainAnimatedPage') || document
-      return [...page.querySelectorAll('h1, .itemName')].some((h) => h.textContent.trim().toLowerCase().includes(String(it.Name).toLowerCase()))
+      // the heading nearest above the button is the title of the page the button belongs to
+      for (let box = b.parentElement; box; box = box.parentElement) {
+        const heads = [...box.querySelectorAll('h1, .itemName')].filter((h) => h.offsetParent !== null && h.textContent.trim())
+        if (heads.length) return heads.length === 1 && heads[0].textContent.trim().toLowerCase().includes(String(it.Name).toLowerCase())
+      }
+      return false
     })
   }, 20000, 'the item page did not show a Play button')
   await sleep(300)
   // "Play" resumes where the user stopped; the hidden-or-shown "Play from beginning" button restarts
-  const restart = at === 0 && document.querySelector('.mainDetailButtons .btnReplay:not(.hide)')
+  const restart = at === 0 && (button.closest('.mainDetailButtons') || document).querySelector('.btnReplay:not(.hide)')
   ;(restart || button).click()
   const v = await waitFor(() => {
     const el = video()
